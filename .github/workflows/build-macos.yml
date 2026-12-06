@@ -1,33 +1,31 @@
-name: Build macOS Binary
+name: Build macOS
 
 on:
+  push:
+    branches: [ main, master ]
   workflow_dispatch:
 
 jobs:
   build:
-    strategy:
-      matrix:
-        include:
-          - os: macos-latest
-            target: aarch64-apple-darwin
-            name: yamusic-macos-apple-silicon
-
-    runs-on: ${{ matrix.os }}
+    runs-on: macos-latest # На GitHub Actions это Apple Silicon (M1/M2/M4 — aarch64-apple-darwin)
 
     steps:
-      - name: Checkout code
+      - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install Rust
+      - name: Install system dependencies
+        run: brew install chafa pkg-config
+
+      - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: ${{ matrix.target }}
 
       - name: Build release binary
-        run: cargo build --release --target ${{ matrix.target }}
+        env:
+          PKG_CONFIG_PATH: /opt/homebrew/lib/pkgconfig
+        run: cargo build --release
 
-      - name: Upload artifact
+      - name: Upload binary artifact
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.name }}
-          path: target/${{ matrix.target }}/release/yamusic
+          name: yamusic-macos-arm64
+          path: target/release/yamusic
