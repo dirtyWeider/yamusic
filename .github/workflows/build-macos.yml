@@ -1,4 +1,4 @@
-name: Build macOS
+name: Build macOS Standalone
 
 on:
   push:
@@ -7,14 +7,14 @@ on:
 
 jobs:
   build:
-    runs-on: macos-latest # На GitHub Actions это Apple Silicon (M1/M2/M4 — aarch64-apple-darwin)
+    runs-on: macos-latest
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
       - name: Install system dependencies
-        run: brew install chafa pkg-config
+        run: brew install chafa pkg-config dylibbundler
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -24,8 +24,14 @@ jobs:
           PKG_CONFIG_PATH: /opt/homebrew/lib/pkgconfig
         run: cargo build --release
 
-      - name: Upload binary artifact
+      - name: Bundle dylibs
+        run: |
+          mkdir -p dist
+          cp target/release/yamusic dist/
+          dylibbundler -od -b -x dist/yamusic -d dist/libs/ -p @executable_path/libs/
+
+      - name: Upload standalone artifact
         uses: actions/upload-artifact@v4
         with:
-          name: yamusic-macos-arm64
-          path: target/release/yamusic
+          name: yamusic-macos-arm64-standalone
+          path: dist/
