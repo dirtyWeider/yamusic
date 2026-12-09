@@ -3,6 +3,7 @@ mod overlay;
 mod playlist_list;
 mod renderers;
 mod search;
+pub(super) mod settings;
 mod track_list;
 
 pub use home::HomeView;

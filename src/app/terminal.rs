@@ -5,8 +5,7 @@ use std::{
 
 use color_eyre::eyre::Result;
 use crossterm::event::EventStream;
-use flume::{Receiver, Sender};
-use futures::{FutureExt, StreamExt};
+use futures::StreamExt;
 use ratatui::crossterm::{
     cursor,
     event::{
@@ -20,11 +19,7 @@ use ratatui::{backend::CrosstermBackend as Backend, crossterm};
 
 #[derive(Clone, Debug)]
 pub enum TerminalEvent {
-    Init,
-    Quit,
-    Error,
     Closed,
-    Tick,
     FocusGained,
     FocusLost,
     Paste(String),
@@ -38,7 +33,6 @@ pub enum TickRate {
     High,
     Animation,
     Normal,
-    Idle,
 }
 
 impl TickRate {
@@ -47,17 +41,13 @@ impl TickRate {
             TickRate::High => Duration::from_millis(16),
             TickRate::Animation => Duration::from_millis(16),
             TickRate::Normal => Duration::from_millis(50),
-            TickRate::Idle => Duration::from_millis(1000),
         }
     }
 }
 
 pub struct Terminal {
     pub terminal: ratatui::Terminal<Backend<std::io::Stdout>>,
-    pub event_rx: Receiver<TerminalEvent>,
-    pub event_tx: Sender<TerminalEvent>,
-    pub tick_tx: Sender<TickRate>,
-    pub tick_rx: Receiver<TickRate>,
+    reader: EventStream,
     pub mouse: bool,
     pub paste: bool,
 }
@@ -65,17 +55,12 @@ pub struct Terminal {
 impl Terminal {
     pub fn new() -> Result<Self> {
         let terminal = ratatui::Terminal::new(Backend::new(std::io::stdout()))?;
-        let (event_tx, event_rx) = flume::unbounded();
-        let (tick_tx, tick_rx) = flume::unbounded();
         let mouse = false;
         let paste = false;
 
         Ok(Self {
             terminal,
-            event_rx,
-            event_tx,
-            tick_tx,
-            tick_rx,
+            reader: EventStream::new(),
             mouse,
             paste,
         })
@@ -90,59 +75,6 @@ impl Terminal {
     pub fn paste(mut self, paste: bool) -> Self {
         self.paste = paste;
         self
-    }
-
-    pub fn start(&mut self) {
-        let event_tx = self.event_tx.clone();
-        let tick_rx = self.tick_rx.clone();
-
-        tokio::spawn(async move {
-            let mut reader = EventStream::new();
-            let mut current_rate = TickRate::Normal;
-            let mut tick_interval = tokio::time::interval(current_rate.as_duration());
-            tick_interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-
-            loop {
-                let tick_delay = tick_interval.tick();
-                let crossterm_event = reader.next().fuse();
-                let tick_rate_update = tick_rx.recv_async();
-
-                tokio::select! {
-                    _ = tick_delay => {
-                        let _ = event_tx.send(TerminalEvent::Tick);
-                    }
-                    Ok(new_rate) = tick_rate_update => {
-                        if current_rate != new_rate {
-                            tracing::debug!("Tick rate changed: {:?} -> {:?}", current_rate, new_rate);
-                            current_rate = new_rate;
-                            tick_interval = tokio::time::interval(current_rate.as_duration());
-                            tick_interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-                        }
-                    }
-                    Some(Ok(evt)) = crossterm_event => {
-                        let event = match evt {
-                            CrosstermEvent::Key(key) if key.kind == KeyEventKind::Press =>
-                                Some(TerminalEvent::Key(key)),
-                            CrosstermEvent::Mouse(mouse) => Some(TerminalEvent::Mouse(mouse)),
-                            CrosstermEvent::Resize(x, y) => Some(TerminalEvent::Resize(x, y)),
-                            CrosstermEvent::FocusLost => Some(TerminalEvent::FocusLost),
-                            CrosstermEvent::FocusGained => Some(TerminalEvent::FocusGained),
-                            CrosstermEvent::Paste(s) => Some(TerminalEvent::Paste(s)),
-                            _ => None,
-                        };
-                        if let Some(e) = event {
-                            let _ = event_tx.send(e);
-                        }
-                    }
-                }
-            }
-        });
-    }
-
-    pub fn enter(&mut self) -> Result<()> {
-        self.init()?;
-        self.start();
-        Ok(())
     }
 
     pub fn init(&mut self) -> Result<()> {
@@ -179,13 +111,26 @@ impl Terminal {
         Ok(())
     }
 
-    #[allow(clippy::should_implement_trait)]
-    pub async fn next(&self) -> Option<TerminalEvent> {
-        self.event_rx.recv_async().await.ok()
-    }
-
-    pub fn set_tick_rate(&self, rate: TickRate) {
-        let _ = self.tick_tx.send(rate);
+    pub async fn next(&mut self) -> Result<TerminalEvent> {
+        loop {
+            let event = match self.reader.next().await {
+                Some(Ok(event)) => event,
+                Some(Err(error)) => return Err(error.into()),
+                None => return Ok(TerminalEvent::Closed),
+            };
+            let event = match event {
+                CrosstermEvent::Key(key) if key.kind == KeyEventKind::Press => {
+                    TerminalEvent::Key(key)
+                }
+                CrosstermEvent::Mouse(mouse) => TerminalEvent::Mouse(mouse),
+                CrosstermEvent::Resize(x, y) => TerminalEvent::Resize(x, y),
+                CrosstermEvent::FocusLost => TerminalEvent::FocusLost,
+                CrosstermEvent::FocusGained => TerminalEvent::FocusGained,
+                CrosstermEvent::Paste(text) => TerminalEvent::Paste(text),
+                _ => continue,
+            };
+            return Ok(event);
+        }
     }
 }
 

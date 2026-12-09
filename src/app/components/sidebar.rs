@@ -1,9 +1,9 @@
 use ratatui::{
+    Frame,
     layout::Rect,
     style::Modifier,
     symbols::border,
     widgets::{Block, Borders, List, ListItem},
-    Frame,
 };
 
 use crate::{app::actions::Route, app::theme::theme};
@@ -29,6 +29,7 @@ impl Sidebar {
             ("󰐻  My Wave", Route::Home),
             ("  My Favorites", Route::Liked),
             ("  Playlists", Route::Playlists),
+            ("  Settings", Route::Settings),
         ];
 
         let list_items: Vec<ListItem> = items

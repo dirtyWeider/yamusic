@@ -1,4 +1,4 @@
-use ratatui::{layout::Rect, style::Style, widgets::Gauge, Frame};
+use ratatui::{Frame, layout::Rect, style::Style, widgets::Gauge};
 
 use crate::{app::theme::theme, framework::signals::Signal};
 

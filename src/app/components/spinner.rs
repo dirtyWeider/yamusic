@@ -28,7 +28,9 @@ impl Default for Spinner {
         let colors = theme();
         Self {
             label: None,
-            style: Style::default().fg(colors.accent.primary).bg(colors.bg.base),
+            style: Style::default()
+                .fg(colors.accent.primary)
+                .bg(colors.bg.base),
         }
     }
 }

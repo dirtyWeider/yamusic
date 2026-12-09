@@ -1,18 +1,14 @@
 use ratatui::{
+    Frame,
     layout::Rect,
     style::Modifier,
     text::{Line, Span},
     widgets::{Block, Borders, Paragraph},
-    Frame,
 };
-use ratatui_image::{picker::Picker, protocol::StatefulProtocol, StatefulImage};
+use ratatui_image::{StatefulImage, picker::Picker, protocol::StatefulProtocol};
 use std::sync::Arc;
 
-use crate::{
-    app::theme::theme,
-    cache::image::ImageCache,
-    framework::signals::Signal,
-};
+use crate::{app::theme::theme, cache::image::ImageCache, framework::signals::Signal};
 use im::Vector;
 use image::DynamicImage;
 

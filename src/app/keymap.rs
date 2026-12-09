@@ -299,6 +299,7 @@ fn build_global_keymap() -> Keymap {
         (KeySeq::single(Char('2')), Navigate(Go(Route::Home))),
         (KeySeq::single(Char('3')), Navigate(Go(Route::Liked))),
         (KeySeq::single(Char('4')), Navigate(Go(Route::Playlists))),
+        (KeySeq::single(Char('5')), Navigate(Go(Route::Settings))),
         (KeySeq::chord(Char('q'), Char('a')), Queue(QueueIntent::Add)),
         (
             KeySeq::chord(Char('q'), Char('n')),

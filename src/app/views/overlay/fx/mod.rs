@@ -26,9 +26,9 @@ use ratatui::{
 use crate::app::actions::Action;
 use crate::app::components::widgets::Slider;
 use crate::app::keymap::Key;
+use crate::app::theme::theme;
 use crate::app::views::overlay::fx::base::EffectMeta;
 use crate::audio::fx::EffectHandle;
-use crate::app::theme::theme;
 
 use crate::app::views::overlay::fx::bandpass::BandpassRenderer;
 use crate::app::views::overlay::fx::chorus::ChorusRenderer;

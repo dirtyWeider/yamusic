@@ -3,6 +3,7 @@ pub mod components;
 pub mod core;
 pub mod data;
 pub mod keymap;
+pub mod settings;
 pub mod signals;
 pub mod state;
 pub mod terminal;

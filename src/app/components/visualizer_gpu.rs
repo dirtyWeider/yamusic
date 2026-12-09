@@ -316,8 +316,7 @@ pub struct RenderResult {
     pub data: Vec<((u8, u8, u8), (u8, u8, u8))>,
 }
 
-#[derive(Clone)]
-struct SharedVisualizerParams {
+struct VisualizerParams {
     speed: f32,
     amplitude: f32,
     glow: f32,
@@ -337,7 +336,7 @@ struct VisualizerState {
     like_glow_target: f32,
     like_glow_smoothed: f32,
     use_full_blocks: bool,
-    shared_params: Arc<Mutex<SharedVisualizerParams>>,
+    render_tx: flume::Sender<VisualizerParams>,
     latest_frame: Arc<Mutex<Option<RenderResult>>>,
 }
 
@@ -355,19 +354,10 @@ impl Visualizer {
         is_playing: Signal<bool>,
         current_track: Signal<Option<Track>>,
     ) -> Self {
-        let shared_params = Arc::new(Mutex::new(SharedVisualizerParams {
-            speed: 0.8,
-            amplitude: 0.0,
-            glow: 0.0,
-            bg_rgb: (13, 13, 13),
-            palette: [[0.0; 4]; 6],
-            width: 0,
-            height: 0,
-        }));
+        // A busy renderer skips requests so it never works through a backlog.
+        let (render_tx, render_rx) = flume::bounded::<VisualizerParams>(0);
         let latest_frame: Arc<Mutex<Option<RenderResult>>> = Arc::new(Mutex::new(None));
-
-        let weak_params = Arc::downgrade(&shared_params);
-        let weak_frame = Arc::downgrade(&latest_frame);
+        let worker_frame = Arc::clone(&latest_frame);
 
         thread::Builder::new()
             .name("visualizer-renderer".to_string())
@@ -378,24 +368,7 @@ impl Visualizer {
                 let mut buffer: Vec<((u8, u8, u8), (u8, u8, u8))> = Vec::new();
                 let target_frame_time = Duration::from_millis(13);
 
-                loop {
-                    let params_arc = match weak_params.upgrade() {
-                        Some(arc) => arc,
-                        None => break,
-                    };
-                    let frame_arc = match weak_frame.upgrade() {
-                        Some(arc) => arc,
-                        None => break,
-                    };
-
-                    let params = params_arc.lock().unwrap().clone();
-                    drop(params_arc);
-
-                    if params.width == 0 || params.height == 0 {
-                        thread::sleep(Duration::from_millis(10));
-                        continue;
-                    }
-
+                while let Ok(params) = render_rx.recv() {
                     let now = Instant::now();
                     let dt = now.duration_since(last_render).as_secs_f32().min(0.1);
                     last_render = now;
@@ -424,8 +397,7 @@ impl Visualizer {
                         }
                     };
 
-                    let old = frame_arc.lock().unwrap().replace(result);
-                    drop(frame_arc);
+                    let old = worker_frame.lock().unwrap().replace(result);
 
                     if let Some(old_frame) = old {
                         buffer = old_frame.data;
@@ -454,7 +426,7 @@ impl Visualizer {
                 like_glow_target: 0.0,
                 like_glow_smoothed: 0.0,
                 use_full_blocks: false,
-                shared_params,
+                render_tx,
                 latest_frame,
             }),
         }
@@ -608,16 +580,15 @@ impl Widget for &Visualizer {
             (state.current_bg[2] * 255.0) as u8,
         );
 
-        {
-            let mut p = state.shared_params.lock().unwrap();
-            p.speed = state.smoothed_speed;
-            p.amplitude = amplitude;
-            p.glow = state.like_glow_smoothed;
-            p.bg_rgb = bg_rgb;
-            p.palette = state.current_palette;
-            p.width = width;
-            p.height = height;
-        }
+        let _ = state.render_tx.try_send(VisualizerParams {
+            speed: state.smoothed_speed,
+            amplitude,
+            glow: state.like_glow_smoothed,
+            bg_rgb,
+            palette: state.current_palette,
+            width,
+            height,
+        });
 
         let new_frame = state.latest_frame.lock().unwrap().take();
         if let Some(frame) = new_frame {

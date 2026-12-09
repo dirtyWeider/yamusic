@@ -43,7 +43,6 @@ pub struct SearchView {
     is_loading_more: Signal<bool>,
 
     has_searched: bool,
-
 }
 
 impl SearchView {
@@ -54,8 +53,8 @@ impl SearchView {
             signals.audio.current_track_id.clone(),
             signals.audio.is_playing.clone(),
         ));
-        let track_list = DynamicList::new(track_source.clone(), track_renderer)
-            .with_fuzzy(|track| {
+        let track_list =
+            DynamicList::new(track_source.clone(), track_renderer).with_fuzzy(|track| {
                 use crate::app::components::FuzzyFields;
                 let title = track.title.clone().unwrap_or_default();
                 let artists = track
@@ -77,8 +76,8 @@ impl SearchView {
 
         let album_source = Arc::new(StaticDataSource::new(Vec::new()));
         let album_renderer = Arc::new(AlbumRenderer::new());
-        let album_list = DynamicList::new(album_source.clone(), album_renderer)
-            .with_fuzzy(|album| {
+        let album_list =
+            DynamicList::new(album_source.clone(), album_renderer).with_fuzzy(|album| {
                 use crate::app::components::FuzzyFields;
                 let title = album.title.clone().unwrap_or_default();
                 let artists = album
@@ -99,8 +98,8 @@ impl SearchView {
 
         let artist_source = Arc::new(StaticDataSource::new(Vec::new()));
         let artist_renderer = Arc::new(ArtistRenderer::new());
-        let artist_list = DynamicList::new(artist_source.clone(), artist_renderer)
-            .with_fuzzy(|artist| {
+        let artist_list =
+            DynamicList::new(artist_source.clone(), artist_renderer).with_fuzzy(|artist| {
                 use crate::app::components::FuzzyFields;
                 let name = artist.name.clone().unwrap_or_default();
                 let genres = artist
@@ -119,20 +118,18 @@ impl SearchView {
 
         let playlist_source = Arc::new(StaticDataSource::new(Vec::new()));
         let playlist_renderer = Arc::new(PlaylistRenderer::new());
-        let playlist_list =
-            DynamicList::new(playlist_source.clone(), playlist_renderer).with_fuzzy(
-                |playlist| {
-                    use crate::app::components::FuzzyFields;
-                    let owner = playlist.owner.name.clone().unwrap_or_default();
-                    let full = format!("{} {}", playlist.title, owner);
-                    FuzzyFields {
-                        full,
-                        title: Some(playlist.title.clone()),
-                        artist: Some(owner),
-                        album: None,
-                    }
-                },
-            );
+        let playlist_list = DynamicList::new(playlist_source.clone(), playlist_renderer)
+            .with_fuzzy(|playlist| {
+                use crate::app::components::FuzzyFields;
+                let owner = playlist.owner.name.clone().unwrap_or_default();
+                let full = format!("{} {}", playlist.title, owner);
+                FuzzyFields {
+                    full,
+                    title: Some(playlist.title.clone()),
+                    artist: Some(owner),
+                    album: None,
+                }
+            });
 
         Self {
             query: Signal::new(String::new()),

@@ -8,11 +8,7 @@ use ratatui::{
     widgets::{Block, Borders, Clear, Paragraph},
 };
 
-use crate::{
-    app::theme::theme,
-    framework::signals::Signal,
-    util::animation::Animation,
-};
+use crate::{app::theme::theme, framework::signals::Signal, util::animation::Animation};
 
 const TOAST_DURATION: f32 = 2.0;
 const SLIDE_IN_DURATION: f32 = 0.4;
@@ -183,7 +179,9 @@ impl ToastManager {
     ) {
         let colors = theme();
         let text_style = Style::default().fg(colors.text.primary).bg(colors.bg.base);
-        let accent_style = Style::default().fg(colors.accent.primary).bg(colors.bg.base);
+        let accent_style = Style::default()
+            .fg(colors.accent.primary)
+            .bg(colors.bg.base);
         let mut msg_lines = entry.message.clone();
 
         if let Some(icon) = &entry.icon

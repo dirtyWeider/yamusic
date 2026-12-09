@@ -335,7 +335,6 @@ pub struct Monitor {
     playing: Signal<bool>,
     position: AtomicU64,
     enabled: std::sync::atomic::AtomicBool,
-    focused: std::sync::atomic::AtomicBool,
 }
 
 impl Monitor {
@@ -349,7 +348,6 @@ impl Monitor {
             playing: Signal::new(false),
             position: AtomicU64::new(0),
             enabled: std::sync::atomic::AtomicBool::new(false),
-            focused: std::sync::atomic::AtomicBool::new(true),
         }
     }
 
@@ -391,16 +389,6 @@ impl Monitor {
     #[inline]
     pub fn is_enabled(&self) -> bool {
         self.enabled.load(Ordering::Relaxed)
-    }
-
-    #[inline]
-    pub fn set_focused(&self, focused: bool) {
-        self.focused.store(focused, Ordering::Relaxed);
-    }
-
-    #[inline]
-    pub fn is_focused(&self) -> bool {
-        self.focused.load(Ordering::Relaxed)
     }
 
     pub fn set_playing(&self, playing: bool) {
@@ -450,7 +438,6 @@ impl Clone for Monitor {
             playing: self.playing.clone(),
             position: AtomicU64::new(self.position.load(Ordering::Relaxed)),
             enabled: std::sync::atomic::AtomicBool::new(self.enabled.load(Ordering::Relaxed)),
-            focused: std::sync::atomic::AtomicBool::new(self.focused.load(Ordering::Relaxed)),
         }
     }
 }

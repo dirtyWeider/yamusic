@@ -1,4 +1,4 @@
-use std::{io::Write, sync::Arc};
+use std::{future::pending, io::Write, path::PathBuf, sync::Arc};
 
 use ratatui_image::picker::Picker;
 
@@ -8,7 +8,7 @@ use ratatui::{
     crossterm::event::KeyEvent,
     layout::{Constraint, Direction, Layout},
 };
-use tokio::sync::RwLock;
+use tokio::{sync::RwLock, time::Instant};
 
 use crate::{
     audio::{queue::PlaybackContext, system::AudioSystem},
@@ -31,12 +31,13 @@ use super::{
         EffectIntent, Intent, Key, KeyResolver, NavigationIntent, PlaybackIntent, QueueIntent,
         Target, ViewIntent, normalize,
     },
+    settings::PerformanceSettings,
     signals::{AppSignals, LibrarySignals, LyricsSignals, NavigationSignals},
     state::{SearchState, WaveSessionState},
     terminal::{Terminal, TerminalEvent, TickRate},
     views::{
         EffectsOverlay, HomeView, OverlayRenderer, PlaylistListView, SearchView, ThemePicker,
-        TrackListContext, TrackListView,
+        TrackListContext, TrackListView, settings::SettingsView,
     },
 };
 use crate::app::theme::{self as app_theme, Theme, theme};
@@ -71,6 +72,9 @@ pub struct App {
     toast_manager: ToastManager,
     effects_overlay: EffectsOverlay,
     theme_picker: ThemePicker,
+    settings_view: SettingsView,
+    performance: PerformanceSettings,
+    settings_path: Option<PathBuf>,
 }
 
 impl App {
@@ -168,6 +172,12 @@ impl App {
         let wave_state_waves = wave_state.waves.clone();
         let wave_state_loading = wave_state.is_loading.clone();
 
+        let settings_path = PerformanceSettings::config_path();
+        let performance = settings_path
+            .as_deref()
+            .map(PerformanceSettings::load)
+            .unwrap_or_default();
+
         Ok(Self {
             signals: signals.clone(),
             audio,
@@ -193,6 +203,9 @@ impl App {
             toast_manager: ToastManager::new(),
             effects_overlay: EffectsOverlay::new(effect_handles),
             theme_picker: ThemePicker::new(),
+            settings_view: SettingsView::default(),
+            performance,
+            settings_path,
         })
     }
 
@@ -201,12 +214,11 @@ impl App {
     }
 
     fn update_bridge_state(&self) {
-        let should_enable = self.current_route == Route::Home;
-        self.signals.audio.monitor.set_enabled(should_enable);
-        self.signals
-            .audio
-            .monitor
-            .set_focused(true);
+        let enabled = self.current_route == Route::Home
+            && self
+                .performance
+                .visualizer_enabled(self.signals.is_focused.get());
+        self.signals.audio.monitor.set_enabled(enabled);
     }
 
     pub fn signals(&self) -> &Arc<AppSignals> {
@@ -279,6 +291,19 @@ impl App {
         match action {
             Action::None => {}
             Action::Redraw => {}
+            Action::SetPerformance(settings) => {
+                self.performance = settings;
+                self.update_bridge_state();
+                let result = match &self.settings_path {
+                    Some(path) => settings.save(path),
+                    None => Err(std::io::Error::other("no user configuration directory")),
+                };
+                if let Err(error) = result {
+                    tracing::warn!(%error, "Could not save settings");
+                    self.toast_manager
+                        .push_with_icon("Could not save settings".to_string(), None);
+                }
+            }
             Action::Quit => {
                 self.should_quit = true;
             }
@@ -288,6 +313,7 @@ impl App {
             Action::Back => {
                 self.signals.navigation.back();
                 self.current_route = self.signals.navigation.current_route.get();
+                self.update_bridge_state();
             }
             Action::Overlay(route) => {
                 self.signals.navigation.show_overlay(route);
@@ -1020,6 +1046,7 @@ impl App {
     async fn dispatch_to_view(&mut self, key: &Key, prefix: Option<char>) -> Action {
         match &self.current_route.clone() {
             Route::Home => self.home_view.handle_key(key, prefix),
+            Route::Settings => self.settings_view.handle_key(key, self.performance),
             Route::Search => self.search_view.handle_key(key, prefix),
             Route::Liked => {
                 if let Some(view) = &mut self.liked_view {
@@ -1227,14 +1254,15 @@ impl App {
                     Route::Search => Route::Home,
                     Route::Home => Route::Liked,
                     Route::Liked => Route::Playlists,
-                    Route::Playlists => Route::Search,
+                    Route::Playlists => Route::Settings,
                     _ => Route::Search,
                 };
                 Action::Navigate(next)
             }
             NavigationIntent::PrevTab => {
                 let prev = match &self.current_route {
-                    Route::Search => Route::Playlists,
+                    Route::Search => Route::Settings,
+                    Route::Settings => Route::Playlists,
                     Route::Home => Route::Search,
                     Route::Liked => Route::Home,
                     Route::Playlists => Route::Liked,
@@ -1308,11 +1336,19 @@ impl App {
 
         match &self.current_route {
             Route::Home => {
-                self.visualizer.set_full_blocks(popup_open);
-                self.visualizer.view(frame, content_area);
+                if self
+                    .performance
+                    .visualizer_enabled(self.signals.is_focused.get())
+                {
+                    self.visualizer.set_full_blocks(popup_open);
+                    self.visualizer.view(frame, content_area);
+                }
                 self.home_view.view(frame, content_area);
             }
             Route::Search => self.search_view.view(frame, content_area),
+            Route::Settings => self
+                .settings_view
+                .view(frame, content_area, self.performance),
             Route::Liked => {
                 if let Some(view) = &mut self.liked_view {
                     view.view(frame, content_area);
@@ -1351,7 +1387,7 @@ impl App {
 fn is_top_level(route: &Route) -> bool {
     matches!(
         route,
-        Route::Home | Route::Search | Route::Liked | Route::Playlists
+        Route::Home | Route::Search | Route::Liked | Route::Playlists | Route::Settings
     )
 }
 
@@ -1364,75 +1400,72 @@ impl App {
         ImageCache::set_global_picker(picker);
         self.picker = None;
 
-        terminal.start();
-
-        let tick_tx = terminal.tick_tx.clone();
-        let current_route = self.signals.navigation.current_route.clone();
-        let overlay = self.signals.navigation.overlay.clone();
+        self.update_bridge_state();
         let animating = self.toast_manager.is_animating();
-        let focused = self.signals.is_focused.clone();
-
-        crate::framework::reactive::effect(move || {
-            let route = current_route.get();
-            let overlay = overlay.get();
-            let animating = animating.get();
-            let focused = focused.get();
-
-            let rate = if !focused {
-                TickRate::Normal
-            } else if animating {
-                TickRate::Animation
-            } else if overlay.is_some() {
-                TickRate::Normal
-            } else {
-                match route {
-                    Route::Home | Route::Lyrics => TickRate::High,
-                    _ => TickRate::Normal,
-                }
-            };
-
-            let _ = tick_tx.send(rate);
-        });
+        let mut last_frame = Instant::now();
+        terminal.draw(|frame| self.view(frame))?;
 
         loop {
+            let period = if self.signals.is_focused.get() {
+                let rate = if animating.get() {
+                    TickRate::Animation
+                } else if self.signals.navigation.overlay.get().is_some() {
+                    TickRate::Normal
+                } else if matches!(self.current_route, Route::Home | Route::Lyrics) {
+                    TickRate::High
+                } else {
+                    TickRate::Normal
+                };
+                Some(rate.as_duration())
+            } else {
+                self.performance.background_period()
+            };
+            let deadline = period.map(|period| last_frame + period);
+
             tokio::select! {
-                Some(term_event) = terminal.next() => {
-                    match term_event {
+                term_event = terminal.next() => {
+                    match term_event? {
                         TerminalEvent::Key(key) => {
                             let action = self.handle_key(key).await;
                             self.process_action(action).await;
-                        }
-                        TerminalEvent::Tick => {
                         }
                         TerminalEvent::FocusLost => {
                             self.signals.is_focused.set(false);
                             self.update_bridge_state();
                         }
                         TerminalEvent::FocusGained => {
-                            terminal.backend_mut().flush().unwrap();
+                            terminal.backend_mut().flush()?;
                             self.signals.is_focused.set(true);
                             self.update_bridge_state();
                         }
                         TerminalEvent::Resize(_, _) => {
-                            terminal.backend_mut().flush().unwrap();
+                            terminal.backend_mut().flush()?;
                         }
-                        TerminalEvent::Quit | TerminalEvent::Closed => {
-                            self.should_quit = true;
-                        }
+                        TerminalEvent::Closed => self.should_quit = true,
                         _ => {}
                     }
                 }
                 Ok(event) = self.event_rx.recv_async() => {
                     self.process_event(event).await;
                 }
-            }
-
-            if !self.should_quit {
-                terminal.draw(|f| self.view(f))?;
+                _ = async {
+                    match deadline {
+                        Some(deadline) => tokio::time::sleep_until(deadline).await,
+                        None => pending::<()>().await,
+                    }
+                } => {}
             }
 
             if self.should_quit {
                 break;
+            }
+
+            let now = Instant::now();
+            let focused = self.signals.is_focused.get();
+            // Input and audio events may wake the loop before the next background frame.
+            if focused || self.performance.background_frame_due(now - last_frame) {
+                last_frame = now;
+                terminal.draw(|frame| self.view(frame))?;
             }
         }
 

@@ -8,6 +8,7 @@ pub enum Action {
     #[default]
     None,
     Redraw,
+    SetPerformance(super::settings::PerformanceSettings),
     Navigate(Route),
     Back,
     Overlay(Route),
