@@ -201,12 +201,12 @@ impl App {
     }
 
     fn update_bridge_state(&self) {
-        let should_enable = self.signals.is_focused.get() && self.current_route == Route::Home;
+        let should_enable = self.current_route == Route::Home;
         self.signals.audio.monitor.set_enabled(should_enable);
         self.signals
             .audio
             .monitor
-            .set_focused(self.signals.is_focused.get());
+            .set_focused(true);
     }
 
     pub fn signals(&self) -> &Arc<AppSignals> {
@@ -1309,9 +1309,7 @@ impl App {
         match &self.current_route {
             Route::Home => {
                 self.visualizer.set_full_blocks(popup_open);
-                if self.signals.is_focused.get() {
-                    self.visualizer.view(frame, content_area);
-                }
+                self.visualizer.view(frame, content_area);
                 self.home_view.view(frame, content_area);
             }
             Route::Search => self.search_view.view(frame, content_area),
@@ -1381,7 +1379,7 @@ impl App {
             let focused = focused.get();
 
             let rate = if !focused {
-                TickRate::Idle
+                TickRate::Normal
             } else if animating {
                 TickRate::Animation
             } else if overlay.is_some() {
@@ -1429,7 +1427,7 @@ impl App {
                 }
             }
 
-            if !self.should_quit && self.signals.is_focused.get() {
+            if !self.should_quit {
                 terminal.draw(|f| self.view(f))?;
             }
 
