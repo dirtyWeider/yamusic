@@ -40,7 +40,12 @@ impl StreamingDataSource {
         let progress_generation = progress.get_generation();
 
         let range_header = format!("bytes=0-{}", PREFETCH_SIZE - 1);
-        let resp = client.get(&url).header("Range", range_header).send()?;
+        let resp = client
+            .get(&url)
+            .header("Range", range_header)
+            .send()
+            .and_then(|r| r.error_for_status())
+            .map_err(|e| e.without_url())?;
 
         let total = if let Some(range) = resp.headers().get("content-range") {
             let s = range
@@ -60,7 +65,7 @@ impl StreamingDataSource {
 
         progress.set_total_bytes(total);
 
-        let initial_data = resp.bytes()?.to_vec();
+        let initial_data = resp.bytes().map_err(|e| e.without_url())?.to_vec();
 
         let buffer = Arc::new(Mutex::new(BufferState::new(total)));
         {
@@ -175,8 +180,13 @@ impl StreamingDataSource {
 
     fn fetch_range_blocking(client: &Client, url: &str, start: u64, end: u64) -> Result<Vec<u8>> {
         let hdr = format!("bytes={}-{}", start, end.saturating_sub(1));
-        let resp = client.get(url).header("Range", hdr).send()?;
-        Ok(resp.bytes()?.to_vec())
+        let resp = client
+            .get(url)
+            .header("Range", hdr)
+            .send()
+            .and_then(|r| r.error_for_status())
+            .map_err(|e| e.without_url())?;
+        Ok(resp.bytes().map_err(|e| e.without_url())?.to_vec())
     }
 
     fn fetch(&self, start: u64, size: u64) -> Result<()> {

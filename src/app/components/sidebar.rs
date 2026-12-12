@@ -13,7 +13,7 @@ pub struct Sidebar {
 }
 
 impl Sidebar {
-    pub fn new(offline: bool) -> Self {
+    pub fn new(offline: bool, server: bool) -> Self {
         let mut items = vec![
             ("  Search", Route::Search),
             ("󰐻  My Wave", Route::Home),
@@ -23,9 +23,12 @@ impl Sidebar {
             ("  Saved", Route::Saved),
         ];
 
-        if offline {
+        if offline || server {
             items
                 .retain(|(_, route)| matches!(route, Route::Home | Route::Settings | Route::Saved));
+        }
+        if server {
+            items.insert(0, ("󰒋  Server", Route::Server));
         }
         Self { items }
     }

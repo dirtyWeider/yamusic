@@ -1,0 +1,16 @@
+services:
+  navidrome:
+    image: deluan/navidrome:0.65.0
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:4533:4533"
+    volumes:
+      - navidrome-data:/data
+      - type: bind
+        source: ${MUSIC_DIR:?Set MUSIC_DIR to your music directory}
+        target: /music
+        read_only: true
+        bind:
+          create_host_path: false
+volumes:
+  navidrome-data:

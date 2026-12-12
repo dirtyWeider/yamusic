@@ -6062,6 +6062,7 @@ dependencies = [
  "image",
  "keyring",
  "lazy_static",
+ "md5",
  "nucleo-matcher",
  "opaline",
  "pollster",

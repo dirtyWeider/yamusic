@@ -30,7 +30,7 @@ impl LibrarySignals {
             move || {
                 let api = api.clone();
                 async move {
-                    if api.is_offline() {
+                    if !api.uses_yandex() {
                         return Ok(Vector::new());
                     }
                     api.fetch_all_playlists()

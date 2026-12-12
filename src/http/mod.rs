@@ -1,3 +1,4 @@
+mod subsonic;
 use std::{sync::Arc, time::Duration};
 
 use chrono::Utc;
@@ -52,6 +53,7 @@ pub struct ApiService {
     pub client: Arc<YandexMusicClient>,
     user_id: u64,
     offline: bool,
+    pub server: Option<subsonic::Server>,
 }
 
 impl ApiService {
@@ -104,6 +106,7 @@ impl ApiService {
             client,
             user_id,
             offline: false,
+            server: None,
         })
     }
 
@@ -112,7 +115,21 @@ impl ApiService {
             client: Arc::new(YandexMusicClient::from_client(reqwest::Client::new())),
             user_id: 0,
             offline: true,
+            server: None,
         }
+    }
+
+    pub async fn from_server() -> color_eyre::Result<Self> {
+        let server = subsonic::Server::from_env()?.load().await?;
+        Ok(Self {
+            server: Some(server),
+            offline: false,
+            ..Self::offline()
+        })
+    }
+
+    pub fn uses_yandex(&self) -> bool {
+        !self.offline && self.server.is_none()
     }
 
     pub fn is_offline(&self) -> bool {
@@ -212,6 +229,9 @@ impl ApiService {
         &self,
         track_id: String,
     ) -> color_eyre::Result<(String, String, u32)> {
+        if let Some(server) = &self.server {
+            return server.stream(&track_id);
+        }
         let opts = GetFileInfoOptions::new(track_id);
         let info = self.client.get_file_info(&opts).await?;
 

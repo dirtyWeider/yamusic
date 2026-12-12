@@ -742,6 +742,9 @@ impl QueueManager {
     }
 
     fn wave_by_seed(&self, seed_track: &Track) {
+        if !self.api.uses_yandex() {
+            return;
+        }
         let track_id = seed_track.id.clone();
 
         let api = self.api.clone();
@@ -1076,7 +1079,7 @@ impl QueueManager {
             self.stream_manager.prewarm(next_track.clone());
         }
 
-        if !self.api.is_offline() {
+        if self.api.uses_yandex() {
             self.url_prefetcher.update(needed, current_id);
         }
     }

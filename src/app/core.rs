@@ -159,7 +159,7 @@ impl App {
         let event_tx_clone = event_tx.clone();
         let audio_clone = audio.clone();
         tokio::spawn(async move {
-            if api_clone.is_offline() {
+            if !api_clone.uses_yandex() {
                 return;
             }
             let audio_guard = audio_clone.read().await;
@@ -189,7 +189,7 @@ impl App {
             event_tx: event_tx.clone(),
             event_rx,
             player_bar,
-            sidebar: Sidebar::new(api.is_offline()),
+            sidebar: Sidebar::new(api.is_offline(), api.server.is_some()),
             sidebar_visible: true,
             should_quit: false,
             picker: None,
@@ -299,7 +299,7 @@ impl App {
     }
 
     pub async fn process_action(&mut self, action: Action) {
-        if self.api.is_offline()
+        if !self.api.uses_yandex()
             && matches!(
                 &action,
                 Action::Navigate(
@@ -320,7 +320,7 @@ impl App {
                     | Action::RefreshWaves
             )
         {
-            self.toast_manager.push("Unavailable offline".into());
+            self.toast_manager.push("Requires Yandex Music".into());
             return;
         }
         match action {
@@ -841,6 +841,7 @@ impl App {
                 Route::Playlist { .. }
                 | Route::Album { .. }
                 | Route::Artist { .. }
+                | Route::Server
                 | Route::Queue => {
                     if let Some(view) = &mut self.track_list_view {
                         view.scroll_top();
@@ -868,6 +869,7 @@ impl App {
                 Route::Playlist { .. }
                 | Route::Album { .. }
                 | Route::Artist { .. }
+                | Route::Server
                 | Route::Queue => {
                     if let Some(view) = &mut self.track_list_view {
                         view.scroll_bottom();
@@ -958,6 +960,18 @@ impl App {
         self.update_bridge_state();
 
         match &route {
+            Route::Server => {
+                if let Some(server) = &self.api.server {
+                    let source = Arc::new(crate::app::data::StaticDataSource::new(
+                        server.tracks.clone(),
+                    ));
+                    self.track_list_view = Some(TrackListView::new(
+                        TrackListContext::Standalone,
+                        source,
+                        &self.signals,
+                    ));
+                }
+            }
             Route::Saved => self.refresh_saved(),
             Route::Liked => {
                 if self.liked_view.is_none() {
@@ -1088,6 +1102,9 @@ impl App {
             return Action::None;
         }
 
+        if self.api.server.is_some() && key == Key::Ctrl('b') {
+            return Action::Navigate(Route::Server);
+        }
         if key == Key::Ctrl('s') {
             self.key_resolver.reset();
             if self.api.is_offline() {
@@ -1168,7 +1185,11 @@ impl App {
                     Action::None
                 }
             }
-            Route::Playlist { .. } | Route::Album { .. } | Route::Artist { .. } | Route::Queue => {
+            Route::Playlist { .. }
+            | Route::Album { .. }
+            | Route::Artist { .. }
+            | Route::Server
+            | Route::Queue => {
                 if let Some(view) = &mut self.track_list_view {
                     let action = view.handle_key(key, prefix);
                     if matches!(self.current_route, Route::Queue) {
@@ -1370,9 +1391,11 @@ impl App {
 
     fn current_selection_track(&self) -> Option<yandex_music::model::track::Track> {
         match &self.current_route {
-            Route::Playlist { .. } | Route::Album { .. } | Route::Artist { .. } | Route::Queue => {
-                self.track_list_view.as_ref()?.selected_item()
-            }
+            Route::Playlist { .. }
+            | Route::Album { .. }
+            | Route::Artist { .. }
+            | Route::Server
+            | Route::Queue => self.track_list_view.as_ref()?.selected_item(),
             Route::Saved => self.saved_view.as_ref()?.selected_item(),
             Route::Liked => self.liked_view.as_ref()?.selected_item(),
             _ => None,
@@ -1468,7 +1491,11 @@ impl App {
                     view.view(frame, content_area);
                 }
             }
-            Route::Playlist { .. } | Route::Album { .. } | Route::Artist { .. } | Route::Queue => {
+            Route::Playlist { .. }
+            | Route::Album { .. }
+            | Route::Artist { .. }
+            | Route::Server
+            | Route::Queue => {
                 if let Some(view) = &mut self.track_list_view {
                     view.view(frame, content_area);
                 }
@@ -1502,6 +1529,7 @@ fn is_top_level(route: &Route) -> bool {
             | Route::Playlists
             | Route::Settings
             | Route::Saved
+            | Route::Server
     )
 }
 
@@ -1509,6 +1537,8 @@ impl App {
     pub async fn run(&mut self) -> color_eyre::Result<()> {
         if self.api.is_offline() {
             self.navigate(Route::Saved).await;
+        } else if self.api.server.is_some() {
+            self.navigate(Route::Server).await;
         }
         let mut terminal = Terminal::new()?;
         terminal.init()?;

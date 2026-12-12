@@ -110,12 +110,13 @@ pub async fn save(api: &ApiService, track: Track) -> Result<()> {
             response.status() == reqwest::StatusCode::OK,
             "Incomplete response"
         );
+        let expected = response.content_length();
         let mut file = fs::File::create(&path)?;
         let bytes = io::copy(&mut response, &mut file)?;
         file.flush()?;
         drop(file);
         ensure!(
-            bytes > 0 && response.content_length().is_none_or(|n| n == bytes),
+            bytes > 0 && expected.is_none_or(|n| n == bytes),
             "Incomplete download"
         );
         rodio::Decoder::try_from(fs::File::open(&path)?)?;

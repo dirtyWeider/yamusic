@@ -18,6 +18,31 @@ A terminal-based client for Yandex Music (unofficial). Not affiliated with Yande
 
 **yamusic** is an open-source project created for educational purposes. It makes use of unofficial and undocumented APIs that are not meant for public use. Use at your own risk.
 
+## Personal server (Navidrome)
+
+Run Navidrome on the machine with your music. The example mounts the music folder read-only and stores the index and users in a Docker volume.
+
+```bash
+MUSIC_DIR=/srv/music docker compose -f deploy/compose.yaml up -d
+```
+
+The example binds to loopback. From another computer, keep an SSH tunnel open with `ssh -N -L 4533:127.0.0.1:4533 user@your-server`. Open http://127.0.0.1:4533, create the initial administrator, then create a regular listener account and let the library scan finish. For direct remote access use an HTTPS reverse proxy.
+
+On the playback computer, run the following in Bash with this build of yamusic. Enter the listener password when prompted.
+
+```bash
+export YAMUSIC_SERVER_URL=http://127.0.0.1:4533
+export YAMUSIC_SERVER_USER=listener
+read -rsp 'Navidrome password: ' YAMUSIC_SERVER_PASSWORD
+echo
+YAMUSIC_SERVER_PASSWORD="$YAMUSIC_SERVER_PASSWORD" yamusic --server
+unset YAMUSIC_SERVER_PASSWORD
+```
+
+**Server** loads track metadata in pages at startup using Subsonic `search3` with an empty query. Restart to pick up library changes. Press **/** to filter, **Enter** to accept the selection and **Enter** again to play. **Ctrl+B** returns to Server. **Ctrl+S** saves a local copy. No Yandex login is required.
+
+The server must support salted token authentication and raw streams with byte ranges. Use compatible audio files such as MP3 or FLAC. The first version provides a track list with artist and album names. Server playlists, artwork and favorites are not synced.
+
 ## Offline playback
 
 While online, press **Ctrl+S** on a track in Search, Favorites, a playlist, an album, an artist page or the queue. On My Wave or Settings this saves the playing track. Wait for the confirmation before quitting.

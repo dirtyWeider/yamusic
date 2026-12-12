@@ -14,6 +14,8 @@ async fn main() -> color_eyre::Result<()> {
     let (event_tx, event_rx) = flume::unbounded();
     let api = Arc::new(if std::env::args_os().any(|arg| arg == "--offline") {
         ApiService::offline()
+    } else if std::env::args_os().any(|arg| arg == "--server") {
+        ApiService::from_server().await?
     } else {
         let (client, user_id) = resolve_and_verify_token().await?;
         ApiService::new(String::new(), Some(client), Some(user_id)).await?
