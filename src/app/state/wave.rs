@@ -41,7 +41,9 @@ impl WaveSessionState {
             api,
             event_tx,
         };
-        state.fetch();
+        if !state.api.is_offline() {
+            state.fetch();
+        }
         state
     }
 

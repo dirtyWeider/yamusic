@@ -51,6 +51,7 @@ use yandex_music::{
 pub struct ApiService {
     pub client: Arc<YandexMusicClient>,
     user_id: u64,
+    offline: bool,
 }
 
 impl ApiService {
@@ -99,7 +100,23 @@ impl ApiService {
                 .ok_or(color_eyre::eyre::eyre!("No user id found"))?
         };
 
-        Ok(Self { client, user_id })
+        Ok(Self {
+            client,
+            user_id,
+            offline: false,
+        })
+    }
+
+    pub fn offline() -> Self {
+        Self {
+            client: Arc::new(YandexMusicClient::from_client(reqwest::Client::new())),
+            user_id: 0,
+            offline: true,
+        }
+    }
+
+    pub fn is_offline(&self) -> bool {
+        self.offline
     }
 
     pub fn current_user_id(&self) -> u64 {

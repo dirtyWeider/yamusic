@@ -11,10 +11,13 @@ use yamusic::{
 async fn main() -> color_eyre::Result<()> {
     setup()?;
 
-    let (client, user_id) = resolve_and_verify_token().await?;
-
     let (event_tx, event_rx) = flume::unbounded();
-    let api = Arc::new(ApiService::new("".to_string(), Some(client), Some(user_id)).await?);
+    let api = Arc::new(if std::env::args_os().any(|arg| arg == "--offline") {
+        ApiService::offline()
+    } else {
+        let (client, user_id) = resolve_and_verify_token().await?;
+        ApiService::new(String::new(), Some(client), Some(user_id)).await?
+    });
 
     let audio = AudioSystem::new(event_tx.clone(), api.clone()).await?;
     let mut app = App::new(audio, api, event_tx, event_rx).await?;

@@ -117,7 +117,7 @@ impl PerformanceSettings {
     }
 
     pub fn visualizer_enabled(self, focused: bool) -> bool {
-        focused || self.background_rendering == BackgroundRendering::AlwaysActive
+        focused || self.background_rendering != BackgroundRendering::FocusedOnly
     }
 
     pub fn background_frame_due(self, elapsed: Duration) -> bool {
@@ -128,7 +128,7 @@ impl PerformanceSettings {
     pub fn background_period(self) -> Option<Duration> {
         match self.background_rendering {
             BackgroundRendering::AlwaysActive => Some(self.background_fps.period()),
-            BackgroundRendering::PowerSaving => Some(Duration::from_secs(1)),
+            BackgroundRendering::PowerSaving => Some(Duration::from_millis(100)),
             BackgroundRendering::FocusedOnly => None,
         }
     }
@@ -148,8 +148,8 @@ mod tests {
             ),
             (
                 BackgroundRendering::PowerSaving,
-                Some(Duration::from_secs(1)),
-                false,
+                Some(Duration::from_millis(100)),
+                true,
             ),
             (BackgroundRendering::FocusedOnly, None, false),
         ] {

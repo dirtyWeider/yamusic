@@ -8,6 +8,7 @@ use yandex_music::model::{
 #[allow(clippy::large_enum_variant)]
 pub enum Event {
     Initialize,
+    SaveFinished(String),
     TrackStarted(Track, usize),
     TrackEnded,
     QueueEnded,

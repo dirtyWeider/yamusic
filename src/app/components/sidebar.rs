@@ -8,11 +8,38 @@ use ratatui::{
 
 use crate::{app::actions::Route, app::theme::theme};
 
-pub struct Sidebar;
+pub struct Sidebar {
+    items: Vec<(&'static str, Route)>,
+}
 
 impl Sidebar {
-    pub fn new() -> Self {
-        Self
+    pub fn new(offline: bool) -> Self {
+        let mut items = vec![
+            ("  Search", Route::Search),
+            ("󰐻  My Wave", Route::Home),
+            ("  My Favorites", Route::Liked),
+            ("  Playlists", Route::Playlists),
+            ("  Settings", Route::Settings),
+            ("  Saved", Route::Saved),
+        ];
+
+        if offline {
+            items
+                .retain(|(_, route)| matches!(route, Route::Home | Route::Settings | Route::Saved));
+        }
+        Self { items }
+    }
+
+    pub fn adjacent(&self, current: &Route, forward: bool) -> Route {
+        let n = self.items.len();
+        let index = self.items.iter().position(|(_, route)| route == current);
+        let next = match (index, forward) {
+            (Some(i), true) => (i + 1) % n,
+            (Some(i), false) => (i + n - 1) % n,
+            (None, true) => 0,
+            (None, false) => n - 1,
+        };
+        self.items[next].1.clone()
     }
 
     pub fn view(
@@ -24,15 +51,8 @@ impl Sidebar {
     ) {
         let selected = theme().selected;
         let text_muted = theme().muted;
-        let items = [
-            ("  Search", Route::Search),
-            ("󰐻  My Wave", Route::Home),
-            ("  My Favorites", Route::Liked),
-            ("  Playlists", Route::Playlists),
-            ("  Settings", Route::Settings),
-        ];
-
-        let list_items: Vec<ListItem> = items
+        let list_items: Vec<ListItem> = self
+            .items
             .iter()
             .map(|(label, route)| {
                 let style = if current_route == route {

@@ -1076,7 +1076,9 @@ impl QueueManager {
             self.stream_manager.prewarm(next_track.clone());
         }
 
-        self.url_prefetcher.update(needed, current_id);
+        if !self.api.is_offline() {
+            self.url_prefetcher.update(needed, current_id);
+        }
     }
 
     fn commit_track_to_history(&mut self, track: Track) {

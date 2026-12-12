@@ -55,7 +55,21 @@ impl StreamManager {
             }
         }
 
-        let _start = std::time::Instant::now();
+        if let Some((saved, path)) = crate::offline::lookup(&track.id) {
+            let progress = Arc::new(TrackProgress::new());
+            progress.set_bitrate(saved.bitrate.into());
+            let local_progress = progress.clone();
+            let result = tokio::task::spawn_blocking(move || {
+                stream::create_local_session(path, saved.codec, local_progress)
+            })
+            .await?;
+            match result {
+                Ok(session) => return Ok((session, progress)),
+                Err(err) if self.api.is_offline() => return Err(err),
+                Err(err) => tracing::warn!("Local playback failed: {err}"),
+            }
+        }
+        color_eyre::eyre::ensure!(!self.api.is_offline(), "Track unavailable offline");
         let (url, codec, bitrate) =
             if let Some((url, codec, bitrate)) = self.url_cache.get(&track.id) {
                 (url, codec, bitrate)

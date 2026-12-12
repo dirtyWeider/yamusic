@@ -50,10 +50,13 @@ impl SettingsView {
         let list = List::new([
             Line::from(format!(
                 "Background rendering: {}",
-                settings.background_rendering.label()
+                match settings.background_rendering {
+                    BackgroundRendering::PowerSaving => "Power saving (10 FPS)",
+                    mode => mode.label(),
+                }
             )),
             Line::from(format!(
-                "Background FPS: {} FPS",
+                "Background FPS (Always active): {} FPS",
                 settings.background_fps.value()
             )),
             Line::default(),

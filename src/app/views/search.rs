@@ -153,6 +153,14 @@ impl SearchView {
         self.current_tab.get()
     }
 
+    pub fn selected_track(&self) -> Option<Track> {
+        if matches!(self.current_tab(), SearchTab::Tracks) {
+            self.track_list.selected_item()
+        } else {
+            None
+        }
+    }
+
     pub fn current_selection(&self) -> usize {
         match self.current_tab.get() {
             SearchTab::Tracks => self.track_list.selected(),

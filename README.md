@@ -18,6 +18,16 @@ A terminal-based client for Yandex Music (unofficial). Not affiliated with Yande
 
 **yamusic** is an open-source project created for educational purposes. It makes use of unofficial and undocumented APIs that are not meant for public use. Use at your own risk.
 
+## Offline playback
+
+While online, press **Ctrl+S** on a track in Search, Favorites, a playlist, an album, an artist page or the queue. On My Wave or Settings this saves the playing track. Wait for the confirmation before quitting.
+
+Press **6** to open **Saved**, then **Enter** to play. **Ctrl+R** removes the selected local copy, leaving Favorites unchanged. Saved tracks take priority over streaming. Run `yamusic --offline` to open Saved without signing in. The local library belongs to the OS user and is shared across their Yandex accounts. On Linux it lives under `$XDG_DATA_HOME/yamusic/saved` (normally `~/.local/share/yamusic/saved`). Covers and lyrics are not downloaded.
+
+## Background visualization
+
+Open **Settings** with **5**. When the terminal loses focus, **Always active** uses the selected background FPS, **Power saving** keeps My Wave animated at up to 10 FPS, and **Focused only** suspends drawing until focus returns.
+
 ## Installation
 
 ```bash

@@ -181,6 +181,27 @@ pub fn create_streaming_session(
     let data_source = StreamingDataSource::new(client, url, Arc::clone(&progress))?;
     let total_bytes = data_source.total_bytes();
 
+    decode(data_source, total_bytes, codec, progress)
+}
+
+pub fn create_local_session(
+    path: std::path::PathBuf,
+    codec: String,
+    progress: Arc<TrackProgress>,
+) -> Result<StreamingSession> {
+    let file = std::fs::File::open(path)?;
+    let len = file.metadata()?.len();
+    progress.set_total_bytes(len);
+    progress.set_buffered_bytes(len);
+    decode(std::io::BufReader::new(file), len, codec, progress)
+}
+
+fn decode<R: std::io::Read + std::io::Seek + Send + Sync + 'static>(
+    data_source: R,
+    total_bytes: u64,
+    codec: String,
+    progress: Arc<TrackProgress>,
+) -> Result<StreamingSession> {
     let decoder = Decoder::builder()
         .with_data(data_source)
         .with_hint(codec.as_str())
@@ -234,8 +255,8 @@ pub fn create_streaming_session(
     Ok(StreamingSession { source, controller })
 }
 
-fn run_decode_loop(
-    mut decoder: Decoder<StreamingDataSource>,
+fn run_decode_loop<R: std::io::Read + std::io::Seek + Send + Sync + 'static>(
+    mut decoder: Decoder<R>,
     sample_tx: CbSender<SampleMessage>,
     cmd_rx: CbReceiver<DecoderCommand>,
     generation: Arc<AtomicU64>,

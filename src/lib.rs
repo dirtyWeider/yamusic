@@ -6,5 +6,6 @@ pub mod cache;
 pub mod event;
 pub mod framework;
 pub mod http;
+pub mod offline;
 pub mod stream;
 pub mod util;

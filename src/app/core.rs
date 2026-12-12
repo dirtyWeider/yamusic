@@ -64,6 +64,7 @@ pub struct App {
     home_view: HomeView,
     playlist_list_view: Option<PlaylistListView>,
     liked_view: Option<TrackListView>,
+    saved_view: Option<TrackListView>,
     search_view: SearchView,
     track_list_view: Option<TrackListView>,
 
@@ -158,6 +159,9 @@ impl App {
         let event_tx_clone = event_tx.clone();
         let audio_clone = audio.clone();
         tokio::spawn(async move {
+            if api_clone.is_offline() {
+                return;
+            }
             let audio_guard = audio_clone.read().await;
             let state = audio_guard.state_handle();
             drop(audio_guard);
@@ -185,7 +189,7 @@ impl App {
             event_tx: event_tx.clone(),
             event_rx,
             player_bar,
-            sidebar: Sidebar::new(),
+            sidebar: Sidebar::new(api.is_offline()),
             sidebar_visible: true,
             should_quit: false,
             picker: None,
@@ -194,6 +198,7 @@ impl App {
             home_view: HomeView::new(wave_state_waves, wave_state_loading),
             playlist_list_view: None,
             liked_view: None,
+            saved_view: None,
             search_view: SearchView::new(&signals),
             track_list_view: None,
             current_route: Route::Home,
@@ -227,6 +232,12 @@ impl App {
 
     pub async fn process_event(&mut self, event: Event) {
         match event {
+            Event::SaveFinished(message) => {
+                self.toast_manager.push(message);
+                if self.current_route == Route::Saved {
+                    self.refresh_saved();
+                }
+            }
             Event::TrackStarted(_, _) => {}
             Event::PlaybackProgress(_) => {}
             Event::QueueUpdated => {
@@ -288,6 +299,30 @@ impl App {
     }
 
     pub async fn process_action(&mut self, action: Action) {
+        if self.api.is_offline()
+            && matches!(
+                &action,
+                Action::Navigate(
+                    Route::Liked
+                        | Route::Search
+                        | Route::Playlists
+                        | Route::Playlist { .. }
+                        | Route::Album { .. }
+                        | Route::Artist { .. }
+                ) | Action::LikeTrack(_)
+                    | Action::UnlikeTrack(_)
+                    | Action::DislikeTrack(_)
+                    | Action::LikeContext
+                    | Action::DislikeContext
+                    | Action::Search(_)
+                    | Action::SearchNextPage
+                    | Action::StartWave { .. }
+                    | Action::RefreshWaves
+            )
+        {
+            self.toast_manager.push("Unavailable offline".into());
+            return;
+        }
         match action {
             Action::None => {}
             Action::Redraw => {}
@@ -787,6 +822,11 @@ impl App {
                 self.wave_state.fetch();
             }
             Action::ScrollTop => match &self.current_route {
+                Route::Saved => {
+                    if let Some(view) = &mut self.saved_view {
+                        view.scroll_top();
+                    }
+                }
                 Route::Search => self.search_view.scroll_top(),
                 Route::Liked => {
                     if let Some(view) = &mut self.liked_view {
@@ -809,6 +849,11 @@ impl App {
                 _ => {}
             },
             Action::ScrollBottom => match &self.current_route {
+                Route::Saved => {
+                    if let Some(view) = &mut self.saved_view {
+                        view.scroll_bottom();
+                    }
+                }
                 Route::Search => self.search_view.scroll_bottom(),
                 Route::Liked => {
                     if let Some(view) = &mut self.liked_view {
@@ -888,6 +933,19 @@ impl App {
         }
     }
 
+    fn refresh_saved(&mut self) {
+        let tracks = crate::offline::tracks().unwrap_or_else(|_| {
+            self.toast_manager.push("Cannot read saved tracks".into());
+            Vec::new()
+        });
+        let source = Arc::new(crate::app::data::StaticDataSource::new(tracks));
+        self.saved_view = Some(TrackListView::new(
+            TrackListContext::Standalone,
+            source,
+            &self.signals,
+        ));
+    }
+
     async fn navigate(&mut self, route: Route) {
         let is_top_level_nav = is_top_level(&self.current_route) && is_top_level(&route);
         if is_top_level_nav {
@@ -900,6 +958,7 @@ impl App {
         self.update_bridge_state();
 
         match &route {
+            Route::Saved => self.refresh_saved(),
             Route::Liked => {
                 if self.liked_view.is_none() {
                     let source = Arc::new(LikedTracksSource::new(self.api.clone()));
@@ -1029,6 +1088,49 @@ impl App {
             return Action::None;
         }
 
+        if key == Key::Ctrl('s') {
+            self.key_resolver.reset();
+            if self.api.is_offline() {
+                return Action::Toast("Saving requires a connection".into());
+            }
+            let selected = match self.current_route {
+                Route::Search => self.search_view.selected_track(),
+                Route::Home | Route::Settings => self.signals.audio.current_track.get(),
+                _ => self.current_selection_track(),
+            };
+            let Some(track) = selected else {
+                return Action::Toast("Select or play a track first".into());
+            };
+            let api = self.api.clone();
+            let tx = self.event_tx.clone();
+            tokio::spawn(async move {
+                let message = if crate::offline::lookup(&track.id).is_some() {
+                    "Already saved"
+                } else if crate::offline::save(&api, track).await.is_ok() {
+                    "Saved for offline playback"
+                } else {
+                    "Could not save track"
+                };
+                let _ = tx.send(Event::SaveFinished(message.into()));
+            });
+            return Action::Toast("Saving track…".into());
+        }
+        if self.current_route == Route::Saved && key == Key::Ctrl('r') {
+            if let Some(track) = self.current_selection_track() {
+                let result = crate::offline::remove(&track.id);
+                self.refresh_saved();
+                return Action::Toast(
+                    if result.is_ok() {
+                        "Removed from Saved"
+                    } else {
+                        "Could not remove track"
+                    }
+                    .into(),
+                );
+            }
+            return Action::None;
+        }
+
         let prefix = self.key_resolver.peek_prefix();
         let view_action = self.dispatch_to_view(&key, prefix).await;
         if !view_action.is_none() {
@@ -1047,6 +1149,10 @@ impl App {
         match &self.current_route.clone() {
             Route::Home => self.home_view.handle_key(key, prefix),
             Route::Settings => self.settings_view.handle_key(key, self.performance),
+            Route::Saved => self
+                .saved_view
+                .as_mut()
+                .map_or(Action::None, |view| view.handle_key(key, prefix)),
             Route::Search => self.search_view.handle_key(key, prefix),
             Route::Liked => {
                 if let Some(view) = &mut self.liked_view {
@@ -1250,25 +1356,10 @@ impl App {
                 }
             }
             NavigationIntent::NextTab => {
-                let next = match &self.current_route {
-                    Route::Search => Route::Home,
-                    Route::Home => Route::Liked,
-                    Route::Liked => Route::Playlists,
-                    Route::Playlists => Route::Settings,
-                    _ => Route::Search,
-                };
-                Action::Navigate(next)
+                Action::Navigate(self.sidebar.adjacent(&self.current_route, true))
             }
             NavigationIntent::PrevTab => {
-                let prev = match &self.current_route {
-                    Route::Search => Route::Settings,
-                    Route::Settings => Route::Playlists,
-                    Route::Home => Route::Search,
-                    Route::Liked => Route::Home,
-                    Route::Playlists => Route::Liked,
-                    _ => Route::Search,
-                };
-                Action::Navigate(prev)
+                Action::Navigate(self.sidebar.adjacent(&self.current_route, false))
             }
             NavigationIntent::ShowOverlay(route) => Action::Overlay(route),
             NavigationIntent::DismissOverlay => Action::DismissOverlay,
@@ -1282,6 +1373,7 @@ impl App {
             Route::Playlist { .. } | Route::Album { .. } | Route::Artist { .. } | Route::Queue => {
                 self.track_list_view.as_ref()?.selected_item()
             }
+            Route::Saved => self.saved_view.as_ref()?.selected_item(),
             Route::Liked => self.liked_view.as_ref()?.selected_item(),
             _ => None,
         }
@@ -1349,6 +1441,23 @@ impl App {
             Route::Settings => self
                 .settings_view
                 .view(frame, content_area, self.performance),
+            Route::Saved => {
+                let [list, help] = ratatui::layout::Layout::vertical([
+                    ratatui::layout::Constraint::Min(0),
+                    ratatui::layout::Constraint::Length(1),
+                ])
+                .areas(content_area);
+                if let Some(view) = &mut self.saved_view {
+                    view.view(frame, list);
+                }
+                frame.render_widget(
+                    ratatui::widgets::Paragraph::new(
+                        " Enter Play   Ctrl+S Save   Ctrl+R Remove local copy",
+                    )
+                    .style(colors.muted),
+                    help,
+                );
+            }
             Route::Liked => {
                 if let Some(view) = &mut self.liked_view {
                     view.view(frame, content_area);
@@ -1387,12 +1496,20 @@ impl App {
 fn is_top_level(route: &Route) -> bool {
     matches!(
         route,
-        Route::Home | Route::Search | Route::Liked | Route::Playlists | Route::Settings
+        Route::Home
+            | Route::Search
+            | Route::Liked
+            | Route::Playlists
+            | Route::Settings
+            | Route::Saved
     )
 }
 
 impl App {
     pub async fn run(&mut self) -> color_eyre::Result<()> {
+        if self.api.is_offline() {
+            self.navigate(Route::Saved).await;
+        }
         let mut terminal = Terminal::new()?;
         terminal.init()?;
 
