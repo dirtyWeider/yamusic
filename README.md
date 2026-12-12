@@ -49,7 +49,13 @@ While online, press **Ctrl+S** on a track in Search, Favorites, a playlist, an a
 
 Press **6** to open **Saved**, then **Enter** to play. **Ctrl+R** removes the selected local copy, leaving Favorites unchanged. Saved tracks take priority over streaming. Run `yamusic --offline` to open Saved without signing in. The local library belongs to the OS user and is shared across their Yandex accounts. On Linux it lives under `$XDG_DATA_HOME/yamusic/saved` (normally `~/.local/share/yamusic/saved`). Covers and lyrics are not downloaded.
 
-## Background visualization
+## Visualization
+
+Press **5** and select **Visualizer** with the arrow keys. Use **←/→** to switch between **Classic** (default) and **Audio Reactive**, then press **2** to view the cloud. Settings are saved automatically.
+
+Audio Reactive uses a 2048-point FFT. Bass expands the cloud, midrange changes its shape, treble brightens the edges and sudden increases in energy trigger a short pulse. **Sensitivity** ranges from 0 to 100% in 5% steps. At 0% the cloud keeps moving without reacting to audio. Start at 50%.
+
+### Background rendering
 
 Open **Settings** with **5**. When the terminal loses focus, **Always active** uses the selected background FPS, **Power saving** keeps My Wave animated at up to 10 FPS, and **Focused only** suspends drawing until focus returns.
 

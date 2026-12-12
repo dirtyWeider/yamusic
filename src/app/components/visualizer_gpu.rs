@@ -190,8 +190,13 @@ impl GpuRenderer {
         ];
 
         let level = req.amplitude;
-        let spectral = [level, level * 0.8, level * 0.6, 0.0];
-        let reactive = [level * 1.2, level, level * 0.8, req.glow];
+        let spectral = req.bands.unwrap_or([level, level * 0.8, level * 0.6, -1.0]);
+        let reactive = match req.bands {
+            Some([bass, mid, high, pulse]) => {
+                [bass * 0.8 + pulse * 0.35, mid * 0.85, high * 0.75, req.glow]
+            }
+            None => [level * 1.2, level, level * 0.8, req.glow],
+        };
 
         let params = GpuParams {
             viewport: [w as f32, h as f32],
@@ -306,6 +311,7 @@ pub struct RenderRequest {
     pub height: usize,
     pub time: f32,
     pub amplitude: f32,
+    pub bands: Option<[f32; 4]>,
     pub glow: f32,
     pub bg_rgb: (u8, u8, u8),
     pub palette: [[f32; 4]; 6],
@@ -318,6 +324,7 @@ pub struct RenderResult {
 
 struct VisualizerParams {
     speed: f32,
+    sensitivity: Option<u8>,
     amplitude: f32,
     glow: f32,
     bg_rgb: (u8, u8, u8),
@@ -336,11 +343,23 @@ struct VisualizerState {
     like_glow_target: f32,
     like_glow_smoothed: f32,
     use_full_blocks: bool,
-    render_tx: flume::Sender<VisualizerParams>,
+    render_tx: Option<flume::Sender<VisualizerParams>>,
+    worker: Option<thread::JoinHandle<()>>,
     latest_frame: Arc<Mutex<Option<RenderResult>>>,
 }
 
+impl Drop for VisualizerState {
+    fn drop(&mut self) {
+        // Close the channel before joining so GPU teardown finishes before process exit.
+        drop(self.render_tx.take());
+        if let Some(worker) = self.worker.take() {
+            let _ = worker.join();
+        }
+    }
+}
+
 pub struct Visualizer {
+    pub sensitivity: Option<u8>,
     core: ComponentCore,
     amplitude: Signal<f32>,
     is_playing: Signal<bool>,
@@ -350,6 +369,7 @@ pub struct Visualizer {
 
 impl Visualizer {
     pub fn new(
+        monitor: Arc<crate::audio::monitor::Monitor>,
         amplitude: Signal<f32>,
         is_playing: Signal<bool>,
         current_track: Signal<Option<Track>>,
@@ -359,10 +379,11 @@ impl Visualizer {
         let latest_frame: Arc<Mutex<Option<RenderResult>>> = Arc::new(Mutex::new(None));
         let worker_frame = Arc::clone(&latest_frame);
 
-        thread::Builder::new()
+        let worker = thread::Builder::new()
             .name("visualizer-renderer".to_string())
             .spawn(move || {
                 let mut gpu_renderer = GpuRenderer::new_blocking();
+                let mut analyzer = None;
                 let mut phase: f32 = 0.0;
                 let mut last_render = Instant::now();
                 let mut buffer: Vec<((u8, u8, u8), (u8, u8, u8))> = Vec::new();
@@ -377,7 +398,13 @@ impl Visualizer {
                     let w = params.width;
                     let h = params.height;
 
+                    let bands = params.sensitivity.map(|sensitivity| {
+                        analyzer
+                            .get_or_insert_with(crate::audio::spectrum::Analyzer::new)
+                            .analyze(&monitor, sensitivity, dt)
+                    });
                     let req = RenderRequest {
+                        bands,
                         width: w,
                         height: h,
                         time: phase,
@@ -412,6 +439,7 @@ impl Visualizer {
             .expect("Failed to spawn visualizer renderer thread");
 
         Self {
+            sensitivity: None,
             core: ComponentCore::new(ComponentId::new("visualizer")),
             amplitude,
             is_playing,
@@ -426,7 +454,8 @@ impl Visualizer {
                 like_glow_target: 0.0,
                 like_glow_smoothed: 0.0,
                 use_full_blocks: false,
-                render_tx,
+                render_tx: Some(render_tx),
+                worker: Some(worker),
                 latest_frame,
             }),
         }
@@ -552,7 +581,7 @@ impl Widget for &Visualizer {
             (state.like_glow_target - state.like_glow_smoothed) * glow_lerp.min(1.0);
 
         let target_speed = if self.is_playing.get() {
-            0.8 + amplitude * 1.5
+            0.8 + amplitude * 1.5 * self.sensitivity.map_or(1., |s| s as f32 / 50.)
         } else {
             0.8
         };
@@ -580,15 +609,22 @@ impl Widget for &Visualizer {
             (state.current_bg[2] * 255.0) as u8,
         );
 
-        let _ = state.render_tx.try_send(VisualizerParams {
-            speed: state.smoothed_speed,
-            amplitude,
-            glow: state.like_glow_smoothed,
-            bg_rgb,
-            palette: state.current_palette,
-            width,
-            height,
-        });
+        let _ = state
+            .render_tx
+            .as_ref()
+            .unwrap()
+            .try_send(VisualizerParams {
+                speed: state.smoothed_speed,
+                sensitivity: self
+                    .sensitivity
+                    .map(|s| if self.is_playing.get() { s } else { 0 }),
+                amplitude,
+                glow: state.like_glow_smoothed,
+                bg_rgb,
+                palette: state.current_palette,
+                width,
+                height,
+            });
 
         let new_frame = state.latest_frame.lock().unwrap().take();
         if let Some(frame) = new_frame {
@@ -969,7 +1005,12 @@ fn get_pixel_color(uv: vec2<f32>) -> vec3<f32> {
         let col2 = p.bands[i + 3].xyz;
         let band_val = p.spectrum[i];
 
-        let mixed_r = radius + 0.3 * n0;
+        var mixed_r = radius + 0.3 * n0;
+        var edge_gain = 1.0;
+        if p.spectrum.w >= 0.0 {
+            mixed_r += 0.14 * p.spectrum.x + 0.16 * p.spectrum.w + 0.13 * p.spectrum.y * n0;
+            edge_gain += 2.0 * p.spectrum.z;
+        }
         let w_ring = BASE_WIDTH - STEP_WIDTH * idx_f;
         let spark_base = (BASE_SPARK - STEP_SPARK * idx_f) * spark;
 
@@ -980,7 +1021,7 @@ fn get_pixel_color(uv: vec2<f32>) -> vec3<f32> {
             col1,
             col2,
             w_ring,
-            spark_base,
+            spark_base * edge_gain,
             react_val,
             band_val,
             off,

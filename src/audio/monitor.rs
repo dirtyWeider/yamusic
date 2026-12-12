@@ -327,6 +327,7 @@ unsafe impl<const N: usize> Send for SpectrumBridge<N> {}
 unsafe impl<const N: usize> Sync for SpectrumBridge<N> {}
 
 pub struct Monitor {
+    sample_rate: AtomicU32,
     pub waveform: WaveformBridge,
     pub amplitude_left: AmplitudeTracker,
     pub amplitude_right: AmplitudeTracker,
@@ -338,9 +339,16 @@ pub struct Monitor {
 }
 
 impl Monitor {
+    pub fn set_sample_rate(&self, rate: u32) {
+        self.sample_rate.store(rate, Ordering::Relaxed);
+    }
+    pub fn sample_rate(&self) -> u32 {
+        self.sample_rate.load(Ordering::Relaxed)
+    }
     pub fn new(notify_samples: usize) -> Self {
         Self {
             waveform: WaveformBridge::new(notify_samples),
+            sample_rate: AtomicU32::new(44100),
             amplitude_left: AmplitudeTracker::default(),
             amplitude_right: AmplitudeTracker::default(),
             spectrum: SpectrumBridge::new(),
@@ -431,6 +439,7 @@ impl Clone for Monitor {
     fn clone(&self) -> Self {
         Self {
             waveform: self.waveform.clone(),
+            sample_rate: AtomicU32::new(self.sample_rate()),
             amplitude_left: AmplitudeTracker::default(),
             amplitude_right: AmplitudeTracker::default(),
             spectrum: SpectrumBridge::new(),

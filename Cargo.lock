@@ -6071,6 +6071,7 @@ dependencies = [
  "ratatui-image",
  "reqwest",
  "rodio",
+ "rustfft",
  "serde",
  "serde_json",
  "tempfile",

@@ -10,6 +10,7 @@ pub mod playback;
 pub mod progress;
 pub mod queue;
 pub mod signals;
+pub(crate) mod spectrum;
 pub mod state;
 pub mod stream_manager;
 pub mod system;

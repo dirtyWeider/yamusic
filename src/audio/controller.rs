@@ -133,6 +133,7 @@ impl AudioController {
                     }
 
                     let mut source = FxSource::new(session.source);
+                    monitor.set_sample_rate(source.sample_rate().get());
 
                     let monitor_params = Arc::new(EffectParams::new(&[]));
                     monitor_params.set_enabled(true);

@@ -145,6 +145,7 @@ impl App {
         let player_bar = PlayerBar::new(player_signals);
 
         let visualizer = Visualizer::new(
+            signals.audio.monitor.clone(),
             signals.audio.amplitude.clone(),
             signals.audio.is_playing.clone(),
             signals.audio.current_track.clone(),
@@ -1455,6 +1456,9 @@ impl App {
                     .performance
                     .visualizer_enabled(self.signals.is_focused.get())
                 {
+                    self.visualizer.sensitivity = (self.performance.visualizer
+                        == super::settings::VisualizerMode::AudioReactive)
+                        .then_some(self.performance.sensitivity);
                     self.visualizer.set_full_blocks(popup_open);
                     self.visualizer.view(frame, content_area);
                 }

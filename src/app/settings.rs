@@ -53,10 +53,31 @@ impl BackgroundFps {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum VisualizerMode {
+    #[default]
+    Classic,
+    AudioReactive,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PerformanceSettings {
     pub background_rendering: BackgroundRendering,
     pub background_fps: BackgroundFps,
+    pub visualizer: VisualizerMode,
+    pub sensitivity: u8,
+}
+
+impl Default for PerformanceSettings {
+    fn default() -> Self {
+        Self {
+            background_rendering: Default::default(),
+            background_fps: Default::default(),
+            visualizer: Default::default(),
+            sensitivity: 50,
+        }
+    }
 }
 
 #[derive(Default, Deserialize, Serialize)]
@@ -64,6 +85,8 @@ pub struct PerformanceSettings {
 struct SettingsFile {
     background_rendering: BackgroundRendering,
     background_fps: u32,
+    visualizer: VisualizerMode,
+    sensitivity: Option<u8>,
 }
 
 impl PerformanceSettings {
@@ -84,6 +107,11 @@ impl PerformanceSettings {
 
         match serde_json::from_reader::<_, SettingsFile>(io::BufReader::new(file)) {
             Ok(settings) => Self {
+                visualizer: settings.visualizer,
+                sensitivity: settings
+                    .sensitivity
+                    .unwrap_or(Self::default().sensitivity)
+                    .min(100),
                 background_rendering: settings.background_rendering,
                 background_fps: BackgroundFps::OPTIONS
                     .into_iter()
@@ -107,6 +135,8 @@ impl PerformanceSettings {
         serde_json::to_writer_pretty(
             file.as_file_mut(),
             &SettingsFile {
+                visualizer: self.visualizer,
+                sensitivity: Some(self.sensitivity),
                 background_rendering: self.background_rendering,
                 background_fps: self.background_fps.value(),
             },
@@ -211,6 +241,8 @@ mod tests {
             let settings = PerformanceSettings {
                 background_rendering,
                 background_fps,
+                visualizer: VisualizerMode::AudioReactive,
+                sensitivity: 85,
             };
             settings.save(&path).unwrap();
             assert_eq!(PerformanceSettings::load(&path), settings);
